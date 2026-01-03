@@ -1,0 +1,5 @@
+# Jenkins data directory
+data/
+
+# Chỉ giữ lại thư mục, không commit data
+

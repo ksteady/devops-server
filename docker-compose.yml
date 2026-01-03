@@ -1,0 +1,141 @@
+services:
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-reverse-proxy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./nginx/logs:/var/log/nginx
+    restart: unless-stopped
+    networks:
+      - proxy-network
+    depends_on:
+      frontend:
+        condition: service_healthy
+      jenkins:
+        condition: service_healthy
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+    # Security
+    security_opt:
+      - no-new-privileges:true
+    read_only: false  # Nginx cần write logs
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    healthcheck:
+      test: ["CMD", "sh", "-c", "test -f /var/run/nginx.pid && pgrep nginx > /dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Frontend application
+  frontend:
+    image: nginx:alpine
+    container_name: frontend-app
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+    networks:
+      - proxy-network
+    restart: unless-stopped
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.1'
+          memory: 64M
+    # Security
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    healthcheck:
+      test: ["CMD", "sh", "-c", "curl -f http://localhost/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Jenkins CI/CD
+  jenkins:
+    image: jenkins/jenkins:lts
+    container_name: jenkins
+    # Note: Jenkins cần quyền để mount docker.sock
+    # Có thể chạy với root hoặc thêm jenkins user vào docker group trên host
+    # Để bảo mật hơn, có thể sử dụng Docker-in-Docker hoặc Docker socket proxy
+    user: root  # Required for docker.sock access - consider using docker socket proxy for better security
+    volumes:
+      - ./jenkins/data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock:ro  # Read-only mount
+    networks:
+      - proxy-network
+    restart: unless-stopped
+    environment:
+      - JENKINS_OPTS=--prefix=/jenkins --httpPort=8080
+      - JAVA_OPTS=-Xmx2048m -Xms1024m -XX:+UseG1GC -XX:+UseContainerSupport -Djenkins.install.runSetupWizard=false
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 3G
+        reservations:
+          cpus: '0.5'
+          memory: 1G
+    # Security - Note: running as root is a security concern
+    # Consider: 1) Use docker socket proxy, 2) Use Docker-in-Docker, 3) Use Jenkins agent nodes
+    security_opt:
+      - no-new-privileges:true
+    read_only: false  # Jenkins cần write vào /var/jenkins_home
+    tmpfs:
+      - /tmp
+      - /run
+      - /var/run
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/jenkins/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+networks:
+  proxy-network:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-proxy
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

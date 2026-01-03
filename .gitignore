@@ -1,0 +1,22 @@
+# Logs
+nginx/logs/*
+*.log
+
+# SSL certificates (không commit certificates và private keys)
+nginx/ssl/*.key
+nginx/ssl/*.crt
+nginx/ssl/*.pem
+# Giữ lại thư mục ssl nhưng không commit nội dung
+!nginx/ssl/.gitkeep
+
+# Jenkins data (không commit dữ liệu Jenkins)
+jenkins/data/
+
+# Environment files
+.env
+.env.local
+
+# OS files
+.DS_Store
+Thumbs.db
+
